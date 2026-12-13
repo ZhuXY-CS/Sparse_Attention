@@ -55,20 +55,34 @@ def block_mask(mask_mod, length, heads, device, block_size, kv_length=None):
                           device=device, BLOCK_SIZE=block_size)
 
 
-def tile_area(mask, batch=1):
-    """一个 head 上 kernel 实际遍历的 tile 面积（元素数）。边界 tile 按完整 BLOCK_SIZE² 计。
+def _listed_area(num, idx, q_len, kv_len, block_q, block_k):
+    """一张块表列出的 tile 与序列范围的交集面积，形状 [B, H]。"""
+    rows, slots = idx.shape[-2], idx.shape[-1]
+    kv_blocks = -(-kv_len // block_k)
+    heights = (q_len - torch.arange(rows, device=idx.device) * block_q).clamp(0, block_q)
+    widths = (kv_len - torch.arange(kv_blocks, device=idx.device) * block_k).clamp(0, block_k)
+    listed = torch.arange(slots, device=idx.device) < num[..., None]
+    covered = (widths[idx.long().clamp(0, kv_blocks - 1)] * listed).sum(-1)
+    return (covered * heights).sum(-1)
 
+
+def tile_area(mask, batch=1):
+    """一个 head 上 kernel 遍历的 tile 面积（元素数）。
+
+    tile 超出序列末尾的部分不计：序列长度是 BLOCK_SIZE 的整数倍时每个 tile 都按完整 BLOCK_SIZE² 计，
+    序列比一个 tile 还短时（例如 factorized 的跨步分支在 4K 下只有 32 个 token）只计实际的 Lq×Lk。
     BlockMask 带 head 维时（BigBird）取各 head 的平均。batch 用于同一张 mask 被批量复用的情形。
     """
-    count = mask.kv_num_blocks.sum(-1).float()
-    if mask.full_kv_num_blocks is not None:
-        count = count + mask.full_kv_num_blocks.sum(-1).float()
+    q_len, kv_len = mask.seq_lengths
     block_q, block_k = mask.BLOCK_SIZE
-    return batch * count.mean().item() * block_q * block_k
+    area = _listed_area(mask.kv_num_blocks, mask.kv_indices, q_len, kv_len, block_q, block_k)
+    if mask.full_kv_num_blocks is not None:
+        area = area + _listed_area(mask.full_kv_num_blocks, mask.full_kv_indices, q_len, kv_len, block_q, block_k)
+    return batch * area.double().mean().item()
 
 
 def density(mask, length=None):
-    """block_density 的统一口径：所有 attention 调用实际遍历的 tile 面积之和 / L²。
+    """block_density 的统一口径：所有 attention 调用遍历的 tile 面积之和 / L²。
 
     单次调用时就是非空 tile 的比例，稠密因果约为 0.5。多分支方法把各分支相加，可能超过 1。
     """
@@ -132,6 +146,9 @@ class SparseTransformerFactorized:
                变成 span 个长度 L/span 的严格因果小 attention（批量执行）。
       fixed：  同段因果是块对角；段尾 token 先紧凑地拼成 (L/span)*tail 个 KV，再按段号做因果。
     两种拆分都没有重复 KV，所以 LSE 合并与参考实现在数学上相同。
+
+    计时口径：block mask 在计时外构造；把 Q/K/V 重排成跨步布局（或抽出段尾 KV）是这一层
+    自己的开销，放在 __call__ 里计入延迟，与 AccVitWindowSDPA 的窗口 gather 口径一致。
     """
 
     def __init__(self, q, k, v, span, tail, mode, block_size=128):
@@ -139,14 +156,12 @@ class SparseTransformerFactorized:
         if length % span:
             raise ValueError("factorized Sparse Transformer needs length divisible by local span")
         self.mode, self.span, self.tail, self.flex = mode, span, tail, compiled_flex()
+        self.raw_q, self.raw_k, self.raw_v = q, k, v
         self.q, self.k, self.v = to_bhld(q), to_bhld(k), to_bhld(v)
-        rows = length // span
+        self.rows = rows = length // span
         if mode == "strided":
             local = block_mask(lambda b, h, qi, ki: (ki <= qi) & (qi - ki < span), length, None, q.device, block_size)
             self.strided_mask = block_mask(lambda b, h, qi, ki: ki < qi, rows, None, q.device, block_size)
-            # [L, H, D] → [span, H, L/span, D]：位置 r*span+c 落到批 c 的第 r 个。
-            self.qs, self.ks, self.vs = [x.reshape(rows, span, *x.shape[1:]).permute(1, 2, 0, 3).contiguous()
-                                         for x in (q, k, v)]
             # 跨步分支是 span 个批次共用一张 [rows, rows] 的 mask。
             branch_area = tile_area(self.strided_mask, batch=span)
         else:
@@ -154,13 +169,19 @@ class SparseTransformerFactorized:
                                length, None, q.device, block_size)
             self.summary_mask = block_mask(lambda b, h, qi, ki: ki // tail < qi // span,
                                            length, None, q.device, block_size, rows * tail)
-            self.ksum, self.vsum = [to_bhld(x.reshape(rows, span, *x.shape[1:])[:, span - tail:].flatten(0, 1))
-                                    for x in (k, v)]
             branch_area = tile_area(self.summary_mask)
         self.local_mask = local
         # 两个分支都计入；只看局部分支的值另存为 local_density。
         self.local_density = density(local, length)
         self.density = (tile_area(local) + branch_area) / length**2
+
+    def _columns(self, x):
+        # [L, H, D] → [span, H, L/span, D]：位置 r*span+c 落到批 c 的第 r 个。
+        return x.reshape(self.rows, self.span, *x.shape[1:]).permute(1, 2, 0, 3).contiguous()
+
+    def _segment_tails(self, x):
+        # 每段最后 tail 个 token 紧凑拼接成 [1, G, (L/span)*tail, D]。
+        return to_bhld(x.reshape(self.rows, self.span, *x.shape[1:])[:, self.span - self.tail:].flatten(0, 1))
 
     def _run(self, q, k, v, mask):
         # CPU 的 Inductor 尚不支持 return_lse，CPU 上只用 eager 版做功能核对。
@@ -172,13 +193,15 @@ class SparseTransformerFactorized:
         out, lse = self._run(self.q, self.k, self.v, self.local_mask)
         parts = [(out[0].transpose(0, 1), lse[0])]
         if self.mode == "strided":
-            so, sl = self._run(self.qs, self.ks, self.vs, self.strided_mask)   # [span, H, L/span, *]
+            qs, ks, vs = [self._columns(x) for x in (self.raw_q, self.raw_k, self.raw_v)]
+            so, sl = self._run(qs, ks, vs, self.strided_mask)                   # [span, H, L/span, *]
             heads, dim = so.shape[1], so.shape[-1]
             so = so.permute(2, 0, 1, 3).reshape(-1, heads, dim)                # 回到 [L, H, D]
             sl = sl.permute(1, 2, 0).reshape(heads, -1)
             parts.append((so, sl))
         else:
-            so, sl = self._run(self.q, self.ksum, self.vsum, self.summary_mask)
+            ksum, vsum = self._segment_tails(self.raw_k), self._segment_tails(self.raw_v)
+            so, sl = self._run(self.q, ksum, vsum, self.summary_mask)
             parts.append((so[0].transpose(0, 1), sl[0]))
         return merge_lse(parts)
 

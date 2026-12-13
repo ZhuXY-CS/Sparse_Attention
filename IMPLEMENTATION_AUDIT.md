@@ -1,5 +1,26 @@
 # 稀疏注意力实验代码静态审查
 
+## 2026-12-13 第二轮复核后的修复
+
+状态：`test_operators` 与 `test_backends` 共 34 项在 CPU（PyTorch 2.14）上全部通过。GPU 专用后端仍未在真机上运行，下面三项都只在 CPU 上用模拟后端和脚本桩验证过。
+
+- **MSA 完整流程行核对的是计时路径本身。** 原先 `verify()` 先把选块结果排成升序再送入 `attend()`，而完整流程计时走的是 `attend(select())`，主算子直接消费 top-k 的原始块表（FreeToken 按分数排列，不是升序）。那时完整流程行的 `check_passed=True` 只能证明排序后的块表可用。现在 `verify()` 对同一份原始块表调用 `attend()`，再与参考实现在同一组块上的输出对照。固定索引行的计时路径是 `attend(共享升序块表)`，每个后端（包括提供块表的那个）都单独在共享块表上对照，不再沿用完整流程行的结论。回归测试用一个「排序后正确、原始块表会漏读块」的模拟后端确认：旧路径判通过，新路径判不通过。
+- **`run_wsl.sh` 只把本次生成的 CSV 交给绘图。** 原先用 `results/${TAG}_wsl_*.csv` 通配，同一标签重跑且这次跳过 FlashInfer 时，上一次的 `*_wsl_msa128.csv` 会被画进新图。现在脚本逐个登记本次成功生成的文件；同一标签下不是本次生成的 CSV、采样文件和图不会被删除，脚本结束时逐个列出。
+- **旧 CSV 的图例。** `(fixed idx)` 标记现在只在 `timing_scope` 明确等于 `attention_with_precomputed_indices` 时添加，缺列或空值一律按完整单层处理。用目录里实际保存的两张旧主表（`rtx5070ti_comparison.csv`、`rtx5070ti_native.csv`）核对过，30 行、9 条曲线都不带该标记。
+
+## 2026-12-13 复核后的修复
+
+状态：`test_operators` 与 `test_backends` 共 32 项（本节修复完成时的数目）在 CPU（PyTorch 2.14）上全部通过，`benchmark.py` 的 comparison / causal / vision 三组用 `torch` + `flex` 在 CPU 上端到端跑通。**GPU 专用后端（NSA Triton、FreeToken、FlashInfer）仍未在真机上运行**，它们的适配层只对照过 `upstream/` 快照里的函数签名与张量格式；`results/` 里也还没有新流程的 GPU 结果。
+
+- **NSA 硬件行有了判定。** 原先只记录端到端误差、不判定。现在 `operators.nsa()` 可以接受外部块表并返回自己的块表（格式同上游 `topk_idx`），benchmark 把上游 kernel 选出的块表交给参考实现后对照完整单层输出，`check_scope = same_indices`，按容差判定，选块一致率另记在 `selection_agreement`。这项对照本身尚未在 GPU 上验证过，首跑若出现 `CHECK FAILED`，先看 `max_abs_vs_reference` 是略超容差还是量级不对。
+- **选块打分改为 fp32 累加。** 参考实现原先用 bf16 做索引打分，舍入会把分数接近的块排反；CPU 模拟显示一个完全正确的 kernel 在 8K 时 `selection_agreement` 也只有约 0.92。现在 MSA 的索引打分与 NSA 压缩分支的分数都按 fp32 累加，与原生 kernel（bf16 输入、fp32 累加器）一致。
+- **计时口径统一。** `flex_factorized` 的 Q/K/V 跨步重排与段尾抽取原先在构造时完成（计时外），而 `window_sdpa` 的窗口 gather 在计时内。现在两者的重排都计入延迟，block mask 的构造都不计入。
+- **`block_density` 不再虚高。** tile 超出序列末尾的部分不计。原先比一个 tile 还短的分支按完整 128² 计，默认参数下 `flex_factorized` 在 256 时显示 32.75、1024 时 2.23；现在分别是 0.76 与 0.24。4K 时 strided 两路合计由 0.19 变为 0.07（局部分支 0.06 不变），fixed 仍为 0.11。README 与 KERNELS.md 的数字已同步。
+- **`run_wsl.sh` 不再静默退出。** `MAX_LENGTH` 小于 32768 时原先在第 8 行因 `set -e` 直接退出。已改写长度过滤，并新增 `TORCH_MAX_LENGTH`。
+- **绘图。** 图例移到坐标区外，20 色 × 7 种标记避免曲线同色，横轴标实际长度；改造前的旧 CSV 不再被误标成 `(fixed idx)`；非 benchmark 汇总格式的 CSV 会被跳过而不是报错。
+- **实验数据落盘。** 汇总 CSV 新增 `mean_ms`、`std_ms`、`min_ms`、`max_ms`；每次计时的原始采样写入 `results/raw/<名字>_samples.csv`，运行环境与参数写入 `results/raw/<名字>_meta.json`；`plot_results.py` 在 `<out>/data/` 下导出与每张图对应的宽表和一份全量长表，`--no-figures` 只导出数据。
+- 更正：下一节所写「共 17 项」在当时实际是 23 项。
+
 ## 2026-12-13 更新
 
 - 五种方法都接入了 GPU 融合 kernel：Sparse Transformer、BigBird、ACC-ViT 走 FlexAttention（另有分解版和窗口重排版），NSA 走上游 Triton，MSA 走 FreeToken Triton 与 FlashInfer SM120。说明见 [KERNELS.md](KERNELS.md)。

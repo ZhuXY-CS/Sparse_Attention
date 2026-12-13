@@ -38,7 +38,11 @@ def check_blocks(blocks, length, groups, topk=MSA_TOPK, block=MSA_BLOCK):
 
 
 class NativeMSA:
-    """公共流程：select() 产出 [G, T, K] 升序块号，attend() 执行主 attention。"""
+    """公共流程：select() 产出 [G, T, K] 块号，attend() 执行主 attention。
+
+    select() 的输出是各后端 top-k kernel 的原始结果：FlashInfer 为升序，FreeToken 按分数排列，
+    -1 都在末尾。完整流程 forward() 把这份原始块表直接交给 attend()，不经过排序。
+    """
 
     def __init__(self, q, k, v, index_q, index_k, chunk):
         self.q, self.k, self.v = q, k, v
@@ -47,20 +51,28 @@ class NativeMSA:
     def forward(self):
         return self.attend(self.select())
 
-    def selection(self):
-        """本后端选出的块表，升序、-1 在末尾，并做合法性检查。
+    def canonical(self, raw):
+        """把原始块表整理成升序、-1 在末尾的形式，并做合法性检查。
 
         选块合法性（无未来块、含当前块、无重复、个数正确）始终检查，不合法直接报错，
         因为非法索引可能让 kernel 越界。
         """
-        blocks = sort_padded(self.select(), math.ceil(len(self.k) / MSA_BLOCK))
+        blocks = sort_padded(raw, math.ceil(len(self.k) / MSA_BLOCK))
         check_blocks(blocks, len(self.q), self.k.shape[1])
         return blocks
 
-    def check_attention(self, blocks, tol=(0.03, 0.03)):
-        """给定同一份块表，主 attention 与参考实现的 (最大误差, 是否在容差内)。"""
+    def selection(self):
+        """本后端选出的块表，升序、-1 在末尾，并做合法性检查。"""
+        return self.canonical(self.select())
+
+    def check_attention(self, blocks, tol=(0.03, 0.03), native_blocks=None):
+        """主 attention 与参考实现在同一组块上的 (最大误差, 是否在容差内)。
+
+        blocks 是升序块表，参考实现用它。原生 kernel 默认也消费它（固定索引行的计时路径）；
+        给出 native_blocks 时改为消费那份块表，用来核对完整流程里未排序的原始块表。
+        """
         reference = msa_attention_from_blocks(self.q, self.k, self.v, blocks, self.chunk, MSA_BLOCK).float()
-        native = self.attend(blocks).float()
+        native = self.attend(blocks if native_blocks is None else native_blocks).float()
         error = (native - reference).abs().max().item()
         return error, bool(torch.allclose(native, reference, rtol=tol[0], atol=tol[1]))
 
@@ -70,14 +82,18 @@ class NativeMSA:
         return (expected == blocks).all(-1).float().mean().item()
 
     def verify(self, check=True, tol=(0.03, 0.03)):
-        """计时外核对本后端自己的选块，返回 (升序块号, 最大误差, 是否在容差内, 选块一致率)。
+        """计时外核对完整流程，返回 (升序块号, 最大误差, 是否在容差内, 选块一致率)。
 
-        check=False 时跳过 PyTorch 参考计算，后三项为 None。
+        核对的就是完整流程计时走的路径 attend(select())：对 select() 的原始块表直接调用 attend，
+        再与参考实现在同一组块上的输出对照。先排序再送入 attend 的话，只能证明排序后的块表可用，
+        证明不了主算子能正确消费 top-k kernel 的原始输出。
+        返回的升序块表供固定索引行共享。check=False 时跳过 PyTorch 参考计算，后三项为 None。
         """
-        blocks = self.selection()
+        raw = self.select()
+        blocks = self.canonical(raw)
         if not check:
             return blocks, None, None, None
-        error, passed = self.check_attention(blocks, tol)
+        error, passed = self.check_attention(blocks, tol, native_blocks=raw)
         return blocks, error, passed, self.agreement(blocks)
 
 
@@ -171,35 +187,50 @@ def _sliding_window(q, k, v, window, cu):
         return FlexCase(q, k, v, mask), "flex"
 
 
-def make_triton_nsa(q, k, v, gates, weight_k, weight_v, window, topk):
-    """把公开 NSA Triton 的压缩、选块、主 attention 和滑窗串起来。返回 (forward, 滑窗后端名)。"""
-    if q.device.type != "cuda" or q.dtype not in (torch.bfloat16, torch.float16):
-        raise ValueError("The Triton NSA backend requires CUDA BF16/FP16.")
-    if len(q) < 32 or q.shape[-1] not in (64, 128):
-        raise ValueError("The Triton NSA adapter expects length >= 32 and head-dim 64 or 128.")
-    try:
-        from native_sparse_attention.ops import compressed_attention, linear_compress, topk_sparse_attention
-    except ImportError as exc:
-        raise RuntimeError("Install the pinned native-sparse-attention-triton repository first.") from exc
-    length, groups, dim = k.shape
-    cu = torch.tensor([0, length], device=q.device, dtype=torch.int32)
-    # 台架中所有 KV 组共享同一份随机 W。扩展到公开 linear_compress 的参数布局。
-    wk = weight_k.reshape(32 * dim, dim)[None].expand(groups, -1, -1).contiguous()
-    wv = weight_v.reshape(32 * dim, dim)[None].expand(groups, -1, -1).contiguous()
-    compressed_length = (length - 32) // 16 + 1
-    sliding, sliding_name = _sliding_window(q, k, v, window, cu)
+class TritonNSA:
+    """公开 NSA Triton 的压缩、选块、主 attention 和滑窗。
 
-    def forward():
-        ck, ccu = linear_compress(k, wk, cu, 32, 16, None)
-        cv, _ = linear_compress(v, wv, cu, 32, 16, None)
+    调用对象本身是计时用的完整单层前向。run() 同时返回上游选出的块表 [G, T, K]
+    （int32、升序、-1 填充），benchmark 把它交给参考实现做同索引对照。
+    """
+
+    def __init__(self, q, k, v, gates, weight_k, weight_v, window, topk):
+        if q.device.type != "cuda" or q.dtype not in (torch.bfloat16, torch.float16):
+            raise ValueError("The Triton NSA backend requires CUDA BF16/FP16.")
+        if len(q) < 32 or q.shape[-1] not in (64, 128):
+            raise ValueError("The Triton NSA adapter expects length >= 32 and head-dim 64 or 128.")
+        try:
+            from native_sparse_attention.ops import compressed_attention, linear_compress, topk_sparse_attention
+        except ImportError as exc:
+            raise RuntimeError("Install the pinned native-sparse-attention-triton repository first.") from exc
+        self.compress, self.compressed_attention, self.sparse = linear_compress, compressed_attention, topk_sparse_attention
+        length, groups, dim = k.shape
+        self.q, self.k, self.v, self.gates, self.topk = q, k, v, gates, topk
+        self.cu = torch.tensor([0, length], device=q.device, dtype=torch.int32)
+        # 台架中所有 KV 组共享同一份随机 W。扩展到公开 linear_compress 的参数布局。
+        self.wk = weight_k.reshape(32 * dim, dim)[None].expand(groups, -1, -1).contiguous()
+        self.wv = weight_v.reshape(32 * dim, dim)[None].expand(groups, -1, -1).contiguous()
+        self.compressed_length = (length - 32) // 16 + 1
+        self.sliding, self.sliding_name = _sliding_window(q, k, v, window, self.cu)
+
+    def run(self):
+        ck, ccu = self.compress(self.k, self.wk, self.cu, 32, 16, None)
+        cv, _ = self.compress(self.v, self.wv, self.cu, 32, 16, None)
         # 与参考路径匹配，用 GELU 模拟非线性的压缩映射。
         ck, cv = F.gelu(ck), F.gelu(cv)
-        compressed, picks = compressed_attention(
-            q, ck, cv, 32, 16, 64, topk, cu, ccu,
-            max_seqlen_q=length, max_seqlen_k=compressed_length, init_blocks=1, local_blocks=2,
+        compressed, picks = self.compressed_attention(
+            self.q, ck, cv, 32, 16, 64, self.topk, self.cu, ccu,
+            max_seqlen_q=len(self.q), max_seqlen_k=self.compressed_length, init_blocks=1, local_blocks=2,
         )
-        selected = topk_sparse_attention(q, k, v, picks, 64, cu)
-        return (compressed * gates[..., 0, None] + selected * gates[..., 1, None]
-                + sliding() * gates[..., 2, None])
+        selected = self.sparse(self.q, self.k, self.v, picks, 64, self.cu)
+        output = (compressed * self.gates[..., 0, None] + selected * self.gates[..., 1, None]
+                  + self.sliding() * self.gates[..., 2, None])
+        return output, picks
 
-    return forward, sliding_name
+    def __call__(self):
+        return self.run()[0]
+
+
+def make_triton_nsa(q, k, v, gates, weight_k, weight_v, window, topk):
+    """把公开 NSA Triton 的压缩、选块、主 attention 和滑窗串起来。滑窗后端名在返回对象的 sliding_name 上。"""
+    return TritonNSA(q, k, v, gates, weight_k, weight_v, window, topk)

@@ -1,0 +1,3 @@
+﻿length,acc-vit/2d-bidirectional,bigbird/bidirectional,dense/sdpa
+1024,48.0,568.0,1024.0
+4096,48.0,622.0,4096.0

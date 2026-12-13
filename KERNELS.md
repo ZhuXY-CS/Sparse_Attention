@@ -49,7 +49,8 @@
 
 - strided：局部分支 `0 ≤ q−k < 128` 是带状的，只覆盖对角线附近约 2 个 tile；跨步分支 reshape 成 `[128 批, L/128 长度]`，用严格因果（`k < q`，避免和局部分支重复计入 `k = q`）批量执行。
 - fixed：同段分支是块对角的；段尾 token 先紧凑拼成 `(L/128)·16` 个 KV，只按段号做因果。
-- 两路的 KV 集合不相交，用第 1 节的 LSE 公式合并，和参考实现逐元素一致（CPU 上误差约 1e-6）。4K 时 strided 的局部分支 tile 密度从 0.52 降到 0.06（CSV 的 `local_density`），加上跨步分支合计 0.19（`block_density`）；fixed 为 0.03 与 0.11。8K 时 strided 合计降到 0.06。
+- 两路的 KV 集合不相交，用第 1 节的 LSE 公式合并，和参考实现逐元素一致（CPU 上误差约 1e-6）。4K 时 strided 的局部分支 tile 密度从 0.52 降到 0.06（CSV 的 `local_density`），加上跨步分支合计 0.07（`block_density`）；fixed 为 0.03 与 0.11。8K 时 strided 合计降到 0.04。
+- 口径说明：跨步分支每个批次只有 L/128 个 token（4K 时 32 个），不足一个 128×128 的 tile，密度按实际的 (L/128)² 计；kernel 内部仍按固定大小的 tile 执行，这部分填充开销不反映在密度里，要看延迟。把 Q/K/V 重排成跨步布局、抽出段尾 KV 的开销计入 `flex_factorized` 的延迟，block mask 的构造不计入。
 
 汇报时可以把这一页作为「稀疏模式必须和硬件 tile 对齐」的例子：同样的逻辑稀疏度，换一种数据布局，tile 级工作量能差一个数量级。
 
@@ -143,8 +144,8 @@ benchmark 中 `msa-flashinfer` 与 `msa-freetoken` 在 5070 Ti 上同表，`timi
 | `freetoken_triton` | 逐 token 的 Triton 三步 | 7.3 |
 | `pytorch_port` 等 | gather 后稠密的参考实现 | 2 |
 
-`max_abs_vs_reference` 是每个硬件 kernel 与参考实现的最大绝对误差，`check_passed` 是按容差（bf16/fp16 默认 3e-2）的判定结果。`same_mask` 表示固定图样下逐元素对照，判定；`same_indices` 表示 MSA 用同一份块索引对照主 attention，判定；`end_to_end` 表示 NSA 的选块由各自的压缩分支独立算出，bf16 下并列分数可能选到不同的块，误差会偏大，属于预期，所以只记录误差、不判定。MSA 的选块是否与参考一致另记在 `selection_agreement`，不影响 `check_passed`。
+`max_abs_vs_reference` 是每个硬件 kernel 与参考实现的最大绝对误差，`check_passed` 是按容差（bf16/fp16 默认 3e-2）的判定结果。`same_mask` 表示固定图样下逐元素对照，判定；`same_indices` 表示 MSA 与 NSA 用同一份块索引对照，判定：MSA 的完整单层行对照的是计时路径本身，主算子直接消费本后端 top-k 的原始块表（FreeToken 按分数排列，不是升序），参考实现在同一组块上计算；固定索引行另外在共享的升序块表上对照；NSA 的选块由上游压缩分支算出，bf16 下分数接近的块可能和参考实现排序不同，所以把上游 kernel 选出的块表交给参考实现，再对照完整单层输出（压缩、选择、滑窗三路融合后）。原生选块是否与参考一致另记在 `selection_agreement`，不影响 `check_passed`。
 
 ## 建议的 PPT 页面
 
-按这份文档可以整理出大约 6 页：第 1 页讲 FlashAttention 的分块、按块跳过和在线 softmax（第 1 节，配 `n_block_min/max` 和 `softmax_rescale_o` 的代码截图）；第 2 页讲块稀疏的三种执行模型（第 2 节表格）；第 3 页讲 tile 对齐，用 Sparse Transformer 的 tile 密度 0.52 → 0.06（局部分支，两路合计 0.19，标明口径）和 ACC-ViT 窗口重排两个例子（第 3、5 节）；第 4 页讲 NSA 的组共享选块与 GQA 组大小（第 6 节）；第 5 页讲 MSA 在 SM100 上的 warp specialization 和 TMEM（第 7.1 节）；第 6 页讲三种 GPU 的差异与三种 MSA 调度（第 7.4、8 节），再接 benchmark 结果。
+按这份文档可以整理出大约 6 页：第 1 页讲 FlashAttention 的分块、按块跳过和在线 softmax（第 1 节，配 `n_block_min/max` 和 `softmax_rescale_o` 的代码截图）；第 2 页讲块稀疏的三种执行模型（第 2 节表格）；第 3 页讲 tile 对齐，用 Sparse Transformer 的 tile 密度 0.52 → 0.06（局部分支，两路合计 0.07，标明口径）和 ACC-ViT 窗口重排两个例子（第 3、5 节）；第 4 页讲 NSA 的组共享选块与 GQA 组大小（第 6 节）；第 5 页讲 MSA 在 SM100 上的 warp specialization 和 TMEM（第 7.1 节）；第 6 页讲三种 GPU 的差异与三种 MSA 调度（第 7.4、8 节），再接 benchmark 结果。

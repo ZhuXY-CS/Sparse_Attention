@@ -18,18 +18,24 @@ class Branch:
     bias: torch.Tensor | None = None   # optional [T_query, H, selected slots]
 
 
-def grouped(q, k, v, mask, bias=None):
-    """Grouped attention for K/V already gathered as [T, G, S, D]."""
+def grouped(q, k, v, mask, bias=None, precise=False):
+    """Grouped attention for K/V already gathered as [T, G, S, D].
+
+    返回 (输出, fp32 注意力概率)。precise=True 时 QK^T 用 fp32 累加，与融合 kernel
+    （bf16 输入、fp32 累加器）的数值一致，用于需要按分数排序选块的分支。
+    """
     num_groups = k.shape[1]
     q = q.reshape(len(q), num_groups, -1, q.shape[-1])
-    scores = torch.einsum("tghd,tgsd->tghs", q, k) * q.shape[-1] ** -0.5
-    scores = scores.float()
+    if precise:
+        scores = torch.einsum("tghd,tgsd->tghs", q.float(), k.float()) * q.shape[-1] ** -0.5
+    else:
+        scores = (torch.einsum("tghd,tgsd->tghs", q, k) * q.shape[-1] ** -0.5).float()
     if bias is not None:
         scores = scores + bias.reshape_as(scores)
     scores = scores.masked_fill(~mask[:, :, None], -torch.inf)
-    weights = torch.softmax(scores, dim=-1).nan_to_num().to(v.dtype)
-    output = torch.einsum("tghs,tgsd->tghd", weights, v).reshape_as(q.flatten(1, 2))
-    return output, weights
+    probs = torch.softmax(scores, dim=-1).nan_to_num()
+    output = torch.einsum("tghs,tgsd->tghd", probs.to(v.dtype), v).reshape_as(q.flatten(1, 2))
+    return output, probs
 
 
 def attend(q, k, v, branch, chunk):
@@ -170,9 +176,21 @@ def acc_vit(q, k, v, plans, chunk, gate_weight, gate_bias):
     return run_fixed(q, k, v, plans, chunk, "fused", gates)
 
 
+def canonical_blocks(picks, current, block_count, top_blocks):
+    """把 [T, G, K'] 的 top-k 块号整理成原生 kernel 的 ABI：未来块置 -1，升序，-1 放末尾，补齐到 K。"""
+    invalid = (picks > current) | (picks < 0)
+    picks = picks.masked_fill(invalid, block_count).sort(dim=-1).values
+    picks = picks.masked_fill(picks == block_count, -1)
+    return F.pad(picks, (0, max(0, top_blocks - picks.shape[-1])), value=-1)
+
+
 def nsa(q, k, v, window_plan, gates, weight_k, weight_v, chunk,
-        compress_size=32, stride=16, select_size=64, top_blocks=16):
-    """NSA core: learned window compression, GQA-shared selection and local branch."""
+        compress_size=32, stride=16, select_size=64, top_blocks=16, picks=None, return_picks=False):
+    """NSA core: learned window compression, GQA-shared selection and local branch.
+
+    picks：外部给定的块表 [G, T, K]（升序、-1 填充，即上游 topk_idx 的格式）。给定时跳过自己的选块，
+    用于和硬件 kernel 做同索引对照。return_picks=True 时额外返回本实现用的块表（同一格式，int32）。
+    """
     length, groups, _ = k.shape
     local = attend(q, k, v, window_plan, chunk) * gates[..., 2, None]
     ck, cv = k[:0], v[:0]
@@ -192,38 +210,52 @@ def nsa(q, k, v, window_plan, gates, weight_k, weight_v, chunk,
     result = torch.empty_like(q)
     group_ids = torch.arange(groups, device=k.device)[None, :, None]
     block_offsets = torch.arange(select_size, device=k.device)
+    used = []
     for start in range(0, length, chunk):
         stop = min(start + chunk, length)
         pos = torch.arange(start, stop, device=k.device)
+        current = pos[:, None] // select_size
+        probs = None
         if len(ck):
             cmp_visible = ends <= pos[:, None]
             cmp_k = ck.transpose(0, 1).expand(len(pos), -1, -1, -1)
             cmp_v = cv.transpose(0, 1).expand_as(cmp_k)
-            cmp_out, probs = grouped(q[start:stop], cmp_k, cmp_v, cmp_visible[:, None])
-            scores = probs.float().sum(dim=2) @ overlap.T
+            # 概率要用来排序选块，分数按 fp32 累加，和上游 kernel 的精度一致。
+            cmp_out, probs = grouped(q[start:stop], cmp_k, cmp_v, cmp_visible[:, None], precise=True)
         else:
             # 短于压缩窗时，只把压缩贡献置零。下方仍执行原始 KV 选块。
             cmp_out = torch.zeros_like(q[start:stop])
-            scores = torch.zeros((len(pos), groups, len(blocks)), dtype=torch.float32, device=k.device)
-        visible_blocks = blocks <= pos[:, None] // select_size
-        # Reserve unique first/previous/current blocks inside the total budget.
-        current = pos[:, None] // select_size
-        scores = scores.masked_fill(~visible_blocks[:, None], -torch.inf)
-        scores = scores.masked_fill(blocks == 0, torch.inf)
-        scores = scores.masked_fill(((blocks == current) | (blocks == current - 1))[:, None], torch.inf)
-        picks = scores.topk(min(top_blocks, len(blocks)), dim=-1).indices
-        idx = (picks[..., None] * select_size + block_offsets).flatten(2)
-        visible = (idx < length) & (idx <= pos[:, None, None])
-        idx = idx.clamp_max(length - 1)
+        if picks is None:
+            if probs is None:
+                scores = torch.zeros((len(pos), groups, len(blocks)), dtype=torch.float32, device=k.device)
+            else:
+                scores = probs.sum(dim=2) @ overlap.T
+            visible_blocks = blocks <= current
+            # Reserve unique first/previous/current blocks inside the total budget.
+            scores = scores.masked_fill(~visible_blocks[:, None], -torch.inf)
+            scores = scores.masked_fill(blocks == 0, torch.inf)
+            scores = scores.masked_fill(((blocks == current) | (blocks == current - 1))[:, None], torch.inf)
+            chosen = scores.topk(min(top_blocks, len(blocks)), dim=-1).indices
+        else:
+            chosen = picks[:, start:stop].transpose(0, 1).to(torch.long)
+        if return_picks:
+            used.append(canonical_blocks(chosen, current[:, :, None], len(blocks), top_blocks))
+        idx = (chosen[..., None] * select_size + block_offsets).flatten(2)
+        visible = (idx >= 0) & (idx < length) & (idx <= pos[:, None, None])
+        idx = idx.clamp(0, length - 1)
         selected, _ = grouped(q[start:stop], k[idx, group_ids], v[idx, group_ids], visible)
         result[start:stop] = (cmp_out * gates[start:stop, :, 0, None] +
                               selected * gates[start:stop, :, 1, None] + local[start:stop])
+    if return_picks:
+        return result, torch.cat(used).permute(1, 0, 2).to(torch.int32).contiguous()
     return result
 
 
 def msa_block_ids(index_q, index_k, positions, block_size, top_blocks):
     """MSA v1: each GQA group ranks blocks by max causal index-query/key logit."""
-    scores = torch.einsum("tgi,si->tgs", index_q, index_k)
+    # 打分只用来排序。原生 kernel 对 bf16 输入做 fp32 累加，这里保持同样的精度，
+    # 否则 bf16 的舍入会把相邻分数的块排反，selection_agreement 失去参考意义。
+    scores = torch.einsum("tgi,si->tgs", index_q.float(), index_k.float())
     keys = torch.arange(len(index_k), device=index_k.device)
     scores = scores.masked_fill(keys > positions[:, None, None], -torch.inf)
     scores = F.pad(scores, (0, (-len(index_k)) % block_size), value=-torch.inf)
@@ -238,15 +270,13 @@ def msa_selected_blocks(index_q, index_k, chunk, block_size=128, top_blocks=16):
     """Return sorted [KV groups, query tokens, top-k] indices with -1 padding."""
     rows = []
     block_count = math.ceil(len(index_k) / block_size)
+    index_k = index_k.float()
     for start in range(0, len(index_q), chunk):
         stop = min(start + chunk, len(index_q))
         pos = torch.arange(start, stop, device=index_q.device)
         picks = msa_block_ids(index_q[start:stop], index_k, pos, block_size, top_blocks)
         # 早期 query 的合法块可能不足 Top-K。排序后把无效块放在末尾。
-        past = picks <= pos[:, None, None] // block_size
-        picks = picks.masked_fill(~past, block_count).sort(dim=-1).values
-        picks = picks.masked_fill(picks == block_count, -1)
-        rows.append(F.pad(picks, (0, top_blocks - picks.shape[-1]), value=-1))
+        rows.append(canonical_blocks(picks, pos[:, None, None] // block_size, block_count, top_blocks))
     return torch.cat(rows).permute(1, 0, 2).to(torch.int32).contiguous()
 
 

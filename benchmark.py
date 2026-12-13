@@ -6,14 +6,21 @@
   nsa-triton     NSA 公开 Triton kernel（压缩、选块、稀疏 attention）+ FA2/Flex 滑窗。
   msa-flashinfer MiniMax MSA v1 的 FlashInfer SM120 kernel（RTX 50 系列，Linux/WSL）。
   msa-freetoken  MiniMax MSA v1 的 FreeToken Triton kernel（RTX 40/50 均可）。
-每个硬件 kernel 在计时外与 torch 参考实现做数值对照，结果写入 max_abs_vs_reference。
+每个硬件 kernel 在计时外与 torch 参考实现做数值对照，结果写入 max_abs_vs_reference 与 check_passed。
+除汇总 CSV 外，每次计时的原始采样写入 <out 目录>/raw/<名字>_samples.csv，运行环境与参数写入
+<out 目录>/raw/<名字>_meta.json，方便事后重新统计和手动绘图。
 """
 import argparse
 import csv
 from dataclasses import dataclass
+from datetime import datetime
+import importlib.metadata
+import json
 import math
 from pathlib import Path
+import platform
 import statistics
+import sys
 import time
 from functools import partial
 
@@ -37,8 +44,8 @@ class Case:
     scope: str = "preprojected_layer_attention"
     block_density: float | None = None       # 所有 attention 调用遍历的 tile 面积之和 / L²
     max_abs: float | None = None             # 与参考实现的最大绝对误差
-    check_scope: str = ""                    # same_mask / same_indices / end_to_end
-    check_passed: bool | None = None         # 在容差内为 True；end_to_end 不判定
+    check_scope: str = ""                    # same_mask（固定图样）/ same_indices（MSA、NSA 用同一份块表）
+    check_passed: bool | None = None         # 在容差内为 True；未做对照时为 None
     selection_agreement: float | None = None  # 原生选块与参考选块完全一致的比例
     local_density: float | None = None       # 仅 flex_factorized：局部分支单独的 tile 密度
     index_source: str = ""                   # 仅原生 MSA：块表由哪个后端选出
@@ -60,6 +67,24 @@ def compare(native, reference, tol, judge=True):
     a, b = native().float(), reference().float()
     passed = bool(torch.allclose(a, b, rtol=tol[0], atol=tol[1])) if judge else None
     return dict(max_abs=(a - b).abs().max().item(), check_passed=passed)
+
+
+def check_nsa(native, reference, tol):
+    """NSA 硬件 kernel 的同索引对照。
+
+    原生 kernel 与参考实现各自从压缩分支得到选块，bf16 下分数接近的块可能排序不同。
+    所以先取原生 kernel 的块表，让参考实现消费同一份块表，再逐元素比较完整单层输出并判定。
+    选块本身是否一致单独记在 selection_agreement，不计入 check_passed。
+    """
+    output, picks = native.run()
+    same_indices = reference(picks=picks).float()
+    output = output.float()
+    _, expected = reference(return_picks=True)
+    width = max(picks.shape[-1], expected.shape[-1])
+    picks, expected = [F.pad(x.to(torch.int32), (0, width - x.shape[-1]), value=-1) for x in (picks, expected)]
+    return dict(max_abs=(output - same_indices).abs().max().item(),
+                check_passed=bool(torch.allclose(output, same_indices, rtol=tol[0], atol=tol[1])),
+                selection_agreement=(expected == picks).all(-1).float().mean().item())
 
 
 def sparse_transformer_kv(length, span, tail, mode):
@@ -198,11 +223,13 @@ def make_cases(args, length, device, dtype, suite):
         if run_torch:
             yield Case("nsa", "cmp32-stride16-slc64", "pytorch_port", reference, work)
         if "nsa-triton" in impls:
-            from native_backends import make_triton_nsa
-            op, sliding_name = make_triton_nsa(q, k, v, nsa_gates, wk, wv, args.nsa_window, args.nsa_topk)
-            # 选块由各自的压缩 attention 得出，bf16 下并列块可能不同，误差是端到端口径。
-            yield Case("nsa", "cmp32-stride16-slc64", f"upstream_triton+{sliding_name}", op, work,
-                       **checked(op, reference, "end_to_end"))
+            import native_backends as nb
+            op = nb.make_triton_nsa(q, k, v, nsa_gates, wk, wv, args.nsa_window, args.nsa_topk)
+            # 参考实现消费原生 kernel 的块表后逐元素对照并判定；选块一致率另记。
+            fields = dict(check_scope="same_indices")
+            if check:
+                fields.update(check_nsa(op, reference, tol))
+            yield Case("nsa", "cmp32-stride16-slc64", f"upstream_triton+{op.sliding_name}", op, work, **fields)
 
     if causal and "minimax-msa" in methods:
         gen.manual_seed(args.seed + 3)
@@ -221,24 +248,22 @@ def make_cases(args, length, device, dtype, suite):
                 cls = nb.FlashInferMSA if impl == "msa-flashinfer" else nb.FreeTokenMSA
                 port = impl.replace("msa-", "") + ("_sm12x" if impl == "msa-flashinfer" else "_triton")
                 natives.append((port, cls(q, k, v, index_q, index_k, args.chunk)))
-        # 完整单层：每个后端用自己的打分和 top-k。选块合法性始终检查；
-        # 同索引数值对照与选块一致率只在 check 时运行参考实现。
+        # 完整单层：每个后端用自己的打分和 top-k。选块合法性始终检查。
+        # 数值对照核对的是计时路径 attend(select()) 本身：主算子直接消费 top-k 的原始块表（不排序），
+        # 参考实现在同一组块上计算。选块一致率另记。两者只在 check 时运行参考实现。
         shared = shared_source = None
-        own_checks = {}
         for port, native in natives:
             own, error, passed, agreement = native.verify(check, tol)
             if shared is None:
                 shared, shared_source = own, port
-            own_checks[port] = (error, passed)
             yield Case("minimax-msa", "v1-block-max", port, native.forward, work, (length + 1) / 2,
                        max_abs=error, check_passed=passed, check_scope="same_indices",
                        selection_agreement=agreement, index_source=port)
-        # 固定索引：所有后端消费同一份块表，KV 访问模式相同，只比较主 attention 的调度。
+        # 固定索引：所有后端消费同一份升序块表，KV 访问模式相同，只比较主 attention 的调度。
+        # 这一行的计时路径是 attend(shared)，所以每个后端（包括提供块表的那个）都单独在 shared 上对照，
+        # 不沿用完整流程那一行的结果。
         for port, native in natives:
-            if port == shared_source or not check:
-                error, passed = own_checks[port]
-            else:
-                error, passed = native.check_attention(shared, tol)
+            error, passed = native.check_attention(shared, tol) if check else (None, None)
             yield Case("minimax-msa", "v1-block-max", port, partial(native.attend, shared), work,
                        scope="attention_with_precomputed_indices", max_abs=error, check_passed=passed,
                        check_scope="same_indices", index_source=shared_source)
@@ -282,7 +307,33 @@ def measure(operation, device, warmup, repeat):
     peak = ((torch.cuda.max_memory_allocated(device) - start_bytes) / 2**20
             if device.type == "cuda" else None)
     p95 = sorted(times)[math.ceil(0.95 * len(times)) - 1]
-    return statistics.median(times), p95, peak
+    return statistics.median(times), p95, peak, times
+
+
+def raw_paths(out):
+    """逐次采样与运行元信息放在 CSV 旁边的 raw/ 目录里，不会被 results/*.csv 的通配符扫到。"""
+    folder = out.parent / "raw"
+    return folder / f"{out.stem}_samples.csv", folder / f"{out.stem}_meta.json"
+
+
+def run_metadata(args, device, device_name, dtype_name):
+    """记录复现这份 CSV 所需的环境与参数。"""
+    meta = dict(
+        created=datetime.now().astimezone().isoformat(timespec="seconds"),
+        command=" ".join(sys.argv), python=platform.python_version(), platform=platform.platform(),
+        torch=torch.__version__, cuda_runtime=torch.version.cuda, device=device_name, dtype=dtype_name,
+        args={key: (str(value) if isinstance(value, Path) else value) for key, value in vars(args).items()},
+    )
+    if device.type == "cuda":
+        major, minor = torch.cuda.get_device_capability(device)
+        meta.update(compute_capability=f"sm{major}{minor}",
+                    gpu_memory_gib=round(torch.cuda.get_device_properties(device).total_memory / 2**30, 2))
+    for name in ("triton", "flash_attn", "flashinfer", "transformers"):
+        try:
+            meta[f"{name}_version"] = importlib.metadata.version(name)
+        except importlib.metadata.PackageNotFoundError:
+            pass
+    return meta
 
 
 def parse_args():
@@ -368,11 +419,13 @@ def main():
         torch.set_num_threads(min(4, torch.get_num_threads()))
     fields = ["suite", "method", "variant", "implementation", "timing_scope", "length", "heads", "kv_heads",
               "head_dim", "dtype", "device", "torch", "cuda_runtime", "seed", "warmup", "samples",
-              "timer", "median_ms", "p95_ms", "tokens_per_s", "peak_cuda_extra_mib",
+              "timer", "median_ms", "p95_ms", "mean_ms", "std_ms", "min_ms", "max_ms",
+              "tokens_per_s", "peak_cuda_extra_mib",
               "mean_attention_kv_per_query_head", "mean_index_scores_per_query_group",
               "block_density", "local_density", "max_abs_vs_reference", "check_scope", "check_passed",
               "selection_agreement", "index_source",
               "chunk", "parameters"]
+    sample_fields = ["suite", "method", "variant", "implementation", "timing_scope", "length", "sample", "ms"]
     params = {
         "sparse-transformer": f"span={a.local_span},tail={a.fixed_tail}",
         "bigbird": f"block={a.bigbird_block},random={a.random_blocks}",
@@ -381,12 +434,19 @@ def main():
         "minimax-msa": f"block={a.msa_block},topk={a.msa_topk},index_dim={a.index_dim}",
     }
     a.out.parent.mkdir(parents=True, exist_ok=True)
+    samples_path, meta_path = raw_paths(a.out)
+    samples_path.parent.mkdir(parents=True, exist_ok=True)
     suites = ["causal", "vision"] if a.suite == "native" else [a.suite]
     device_name = torch.cuda.get_device_name(device) if choice == "cuda" else choice
+    meta_path.write_text(json.dumps(run_metadata(a, device, device_name, dt), ensure_ascii=False, indent=2),
+                         encoding="utf8")
     failed = []
-    with torch.inference_mode(), a.out.open("w", newline="", encoding="utf8") as stream:
+    with torch.inference_mode(), a.out.open("w", newline="", encoding="utf8") as stream, \
+            samples_path.open("w", newline="", encoding="utf8") as sample_stream:
         writer = csv.DictWriter(stream, fieldnames=fields)
         writer.writeheader()
+        sample_writer = csv.DictWriter(sample_stream, fieldnames=sample_fields)
+        sample_writer.writeheader()
         for suite in suites:
             for length in a.lengths:
                 for case in make_cases(a, length, device, dtype, suite):
@@ -394,14 +454,22 @@ def main():
                     if output.shape != (length, a.heads, a.head_dim) or not torch.isfinite(output).all().item():
                         raise RuntimeError(f"{case.method}/{case.variant}/{case.port} produced an invalid output")
                     del output
-                    median, p95, peak = measure(case.operation, device, a.warmup, a.repeat)
-                    writer.writerow(dict(suite=suite, method=case.method, variant=case.variant,
-                        implementation=case.port, timing_scope=case.scope, length=length, heads=a.heads,
+                    median, p95, peak, times = measure(case.operation, device, a.warmup, a.repeat)
+                    key = dict(suite=suite, method=case.method, variant=case.variant,
+                               implementation=case.port, timing_scope=case.scope, length=length)
+                    # 逐次采样单独存一份，后期可以自己算误差棒、画箱线图或换统计量。
+                    for index, ms in enumerate(times):
+                        sample_writer.writerow(dict(key, sample=index, ms=round(ms, 5)))
+                    sample_stream.flush()
+                    writer.writerow(dict(key, heads=a.heads,
                         kv_heads=a.kv_heads, head_dim=a.head_dim, dtype=dt, device=device_name,
                         torch=torch.__version__, cuda_runtime=torch.version.cuda, seed=a.seed,
                         warmup=a.warmup, samples=a.repeat,
                         timer="cuda_event" if choice == "cuda" else "wall_clock",
                         median_ms=round(median, 5), p95_ms=round(p95, 5),
+                        mean_ms=round(statistics.fmean(times), 5),
+                        std_ms=round(statistics.stdev(times), 5) if len(times) > 1 else 0.0,
+                        min_ms=round(min(times), 5), max_ms=round(max(times), 5),
                         tokens_per_s=round(length * 1000 / median, 2),
                         peak_cuda_extra_mib=None if peak is None else round(peak, 4),
                         mean_attention_kv_per_query_head=round(case.mean_attention_kv, 4),
@@ -424,6 +492,7 @@ def main():
                         print(f"WARNING: {case.method}/{case.port} exceeds tolerance at L={length}", flush=True)
                     print(f"{suite:10} {length:6} {case.method:18} {case.variant:22} {case.port:28} "
                           f"{median:9.3f} ms{extra}", flush=True)
+    print(f"\nsaved: {a.out} (one row per case), {samples_path} (every timed sample), {meta_path} (run metadata)")
     if failed:
         # 不中止整轮实验；这些行保留在 CSV 里，plot_results.py 默认不画。
         print(f"\n{len(failed)} row(s) failed the numerical check (kept in {a.out}, excluded from plots):")

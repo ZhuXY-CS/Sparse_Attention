@@ -53,12 +53,13 @@ def main():
         if output.shape != (1, length, args.heads, args.head_dim) or not torch.isfinite(output).all().item():
             raise RuntimeError(f"Invalid upstream output: shape {output.shape}")
         del output
-        median, p95, peak = measure(forward, device, 3, args.repeat)
+        median, p95, peak, times = measure(forward, device, 3, args.repeat)
     row = dict(implementation="transformers_bigbird", transformers=transformers_version,
                device=torch.cuda.get_device_name() if device.type == "cuda" else args.device,
                length=length, heads=args.heads, head_dim=args.head_dim, block=block,
                random_blocks=args.random_blocks, dtype=str(dtype), samples=args.repeat,
-               median_ms=median, p95_ms=p95, peak_cuda_extra_mib=peak)
+               median_ms=median, p95_ms=p95, min_ms=min(times), max_ms=max(times),
+               peak_cuda_extra_mib=peak, samples_ms=" ".join(f"{t:.5f}" for t in times))
     args.out.parent.mkdir(parents=True, exist_ok=True)
     with args.out.open("w", newline="", encoding="utf8") as stream:
         writer = csv.DictWriter(stream, fieldnames=list(row))

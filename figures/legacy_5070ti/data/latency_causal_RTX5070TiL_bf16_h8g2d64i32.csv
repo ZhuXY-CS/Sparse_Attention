@@ -1,0 +1,3 @@
+﻿length,dense/sdpa [dense_baseline],minimax-msa/v1-block-max [paper_reimplementation],nsa/cmp32-stride16-slc64 [pytorch_port],sparse-transformer/fixed [pytorch_port],sparse-transformer/strided [pytorch_port]
+1024,0.0962,11.9814,27.0481,7.8103,5.6114
+4096,0.7976,58.1155,104.889,25.0218,25.7046

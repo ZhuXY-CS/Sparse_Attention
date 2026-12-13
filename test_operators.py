@@ -147,6 +147,58 @@ class AttentionTests(unittest.TestCase):
         torch.testing.assert_close(msa(q, k, v, qidx, kidx, 8, 8, 3)[:39],
                                    msa(q, shift_k, shift_v, qidx, shifted_index, 8, 8, 3)[:39])
 
+    def _nsa_case(self, n=160):
+        torch.manual_seed(5)
+        h, g, d = 4, 2, 8
+        q, k, v = torch.randn(n, h, d), torch.randn(n, g, d), torch.randn(n, g, d)
+        pos = torch.arange(n)
+        sliding = causal_plan(pos[:, None] - torch.arange(12), pos, n)
+        gates = torch.rand(n, h, 3)
+        wk, wv = [torch.randn(32, d, d) / 16 for _ in range(2)]
+        return lambda **kw: nsa(q, k, v, sliding, gates, wk, wv, 8, select_size=16, top_blocks=3, **kw)
+
+    def test_nsa_returns_and_accepts_the_native_block_table(self):
+        run = self._nsa_case()
+        output, picks = run(return_picks=True)
+        torch.testing.assert_close(output, run())
+        # 上游 topk_idx 的格式：[G, T, K] int32，升序，-1 在末尾，无未来块，含首块 / 前一块 / 当前块。
+        self.assertEqual((picks.shape, picks.dtype), (torch.Size([2, 160, 3]), torch.int32))
+        current = (torch.arange(160) // 16)[None, :, None]
+        valid = picks >= 0
+        self.assertTrue((picks <= current).all().item())
+        self.assertTrue((valid[..., :-1] | ~valid[..., 1:]).all().item())
+        self.assertTrue(((picks[..., 1:] > picks[..., :-1]) | ~valid[..., 1:]).all().item())
+        self.assertEqual(valid.sum(-1).tolist(), [[min(3, i // 16 + 1) for i in range(160)]] * 2)
+        self.assertEqual(picks[:, 159].tolist(), [[0, 8, 9]] * 2)
+        # 把同一份块表喂回去，输出逐元素相同。
+        torch.testing.assert_close(run(picks=picks), output)
+
+    def test_nsa_uses_the_given_block_table_instead_of_its_own(self):
+        run = self._nsa_case()
+        _, own = run(return_picks=True)
+        # 另一份合法块表：当前块、前一块，再加第 2 块（而不是首块）。
+        current = torch.arange(160) // 16
+        other = torch.stack((torch.full_like(current, 2), current - 1, current), dim=-1)
+        other = other.masked_fill(other > current[:, None], -1).masked_fill(current[:, None] < 4, -1)
+        other = torch.where(current[:, None] < 4, own[0].long(), other)[None].expand(2, -1, -1).to(torch.int32)
+        changed = run(picks=other)
+        self.assertFalse(torch.allclose(changed[64:], run()[64:]))
+        torch.testing.assert_close(changed[:64], run()[:64])
+        # 未来块不会被读到：块表里的未来块与 -1 等价（-1 不在末尾也可以）。
+        future, padded = other.clone(), other.clone()
+        future[:, 70, 0], padded[:, 70, 0] = 9, -1
+        torch.testing.assert_close(run(picks=future), run(picks=padded))
+        self.assertFalse(torch.allclose(run(picks=padded)[70], changed[70]))
+
+    def test_block_selection_scores_use_fp32_accumulation(self):
+        # 原生 kernel 对 bf16 输入做 fp32 累加。参考实现的选块必须与之一致，不能再经过一次 bf16 舍入。
+        torch.manual_seed(11)
+        index_q = torch.randn(1024, 2, 32).to(torch.bfloat16)
+        index_k = torch.randn(1024, 32).to(torch.bfloat16)
+        blocks = msa_selected_blocks(index_q, index_k, chunk=64, block_size=16, top_blocks=4)
+        exact = msa_selected_blocks(index_q.float(), index_k.float(), chunk=64, block_size=16, top_blocks=4)
+        self.assertTrue(torch.equal(blocks, exact))
+
 
 if __name__ == "__main__":
     unittest.main()
