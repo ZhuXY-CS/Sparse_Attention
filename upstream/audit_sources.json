@@ -1,0 +1,105 @@
+{
+  "repositories": {
+    "flashinfer_msa": {
+      "repo": "https://github.com/flashinfer-ai/flashinfer",
+      "commit": "e6ef468cd7ecd78036bd35bcb720618dfcc12115"
+    },
+    "freetoken_msa": {
+      "repo": "https://github.com/FlashML-org/FreeToken",
+      "commit": "c6c6d25cafcfb707651eeaf9fe5d19f269a79496"
+    },
+    "dilateformer": {
+      "repo": "https://github.com/JIAOJIAYUASD/dilateformer",
+      "commit": "99f85bb40a8d4395183a903e7604499dd5f24f8e"
+    }
+  },
+  "files": [
+    {
+      "path": "flashinfer_msa/LICENSE",
+      "url": "https://github.com/flashinfer-ai/flashinfer/blob/e6ef468cd7ecd78036bd35bcb720618dfcc12115/LICENSE",
+      "sha256": "dc0db549d8bce24355964e74f56f4709819ffc3549618af3f2595ae2833f5a9c"
+    },
+    {
+      "path": "flashinfer_msa/NOTICE",
+      "url": "https://github.com/flashinfer-ai/flashinfer/blob/e6ef468cd7ecd78036bd35bcb720618dfcc12115/NOTICE",
+      "sha256": "6d229e868623770f7a37f9e426103ae6d1292b0d99e0851be31dff7582d0acb6"
+    },
+    {
+      "path": "flashinfer_msa/docs/api/sparse.rst",
+      "url": "https://github.com/flashinfer-ai/flashinfer/blob/e6ef468cd7ecd78036bd35bcb720618dfcc12115/docs/api/sparse.rst",
+      "sha256": "d6ccb4f0158eb7d475e1e640a5a43710cfd5054c0d13491e20b025b029ebe892"
+    },
+    {
+      "path": "flashinfer_msa/flashinfer/msa_ops/__init__.py",
+      "url": "https://github.com/flashinfer-ai/flashinfer/blob/e6ef468cd7ecd78036bd35bcb720618dfcc12115/flashinfer/msa_ops/__init__.py",
+      "sha256": "4cbf030abff032741d8317b597d59a2dc5be0c0cc7a89fd1ff965b0732835a77"
+    },
+    {
+      "path": "flashinfer_msa/flashinfer/msa_ops/proxy_score.py",
+      "url": "https://github.com/flashinfer-ai/flashinfer/blob/e6ef468cd7ecd78036bd35bcb720618dfcc12115/flashinfer/msa_ops/proxy_score.py",
+      "sha256": "3e3c269c4cc95009adc1b5e4c3b73e610abd8a97e7e893e9b346eb85218fe6d4"
+    },
+    {
+      "path": "flashinfer_msa/flashinfer/msa_ops/sparse_topk_select.py",
+      "url": "https://github.com/flashinfer-ai/flashinfer/blob/e6ef468cd7ecd78036bd35bcb720618dfcc12115/flashinfer/msa_ops/sparse_topk_select.py",
+      "sha256": "0a03798b0766a794eaf4a44b141f194233ce574108a8bfb040f9f4f9dc8ac908"
+    },
+    {
+      "path": "flashinfer_msa/flashinfer/msa_ops/sparse_prefill.py",
+      "url": "https://github.com/flashinfer-ai/flashinfer/blob/e6ef468cd7ecd78036bd35bcb720618dfcc12115/flashinfer/msa_ops/sparse_prefill.py",
+      "sha256": "31601e8ba2d5310a1b3a26e1ed6d28437582b45e3ba83846fdb6bb847d6c5c12"
+    },
+    {
+      "path": "flashinfer_msa/flashinfer/msa_ops/cute_dsl/proxy_score_sm12x.py",
+      "url": "https://github.com/flashinfer-ai/flashinfer/blob/e6ef468cd7ecd78036bd35bcb720618dfcc12115/flashinfer/msa_ops/cute_dsl/proxy_score_sm12x.py",
+      "sha256": "adbbe1eda6f5c5cecacc2a9eea25890a6eb4f730f4b97469a910ec39ead4088c"
+    },
+    {
+      "path": "flashinfer_msa/flashinfer/msa_ops/cute_dsl/sparse_prefill_sm12x.py",
+      "url": "https://github.com/flashinfer-ai/flashinfer/blob/e6ef468cd7ecd78036bd35bcb720618dfcc12115/flashinfer/msa_ops/cute_dsl/sparse_prefill_sm12x.py",
+      "sha256": "cfdee49ee968868dee7ce1a0b4e2b62a79e2af8990a3961178388d209627a32f"
+    },
+    {
+      "path": "flashinfer_msa/tests/msa_ops/test_msa_ops.py",
+      "url": "https://github.com/flashinfer-ai/flashinfer/blob/e6ef468cd7ecd78036bd35bcb720618dfcc12115/tests/msa_ops/test_msa_ops.py",
+      "sha256": "f1ca2476a95a8092f815ec3c0da6e1041bbdfb44973207190ae562fe0ae68565"
+    },
+    {
+      "path": "flashinfer_msa/tests/msa_ops/test_msa_topk_per_token.py",
+      "url": "https://github.com/flashinfer-ai/flashinfer/blob/e6ef468cd7ecd78036bd35bcb720618dfcc12115/tests/msa_ops/test_msa_topk_per_token.py",
+      "sha256": "943aa91672db2164cdd318bec75c401d2e069e668383326c814d0e32522c3241"
+    },
+    {
+      "path": "freetoken_msa/LICENSE",
+      "url": "https://github.com/FlashML-org/FreeToken/blob/c6c6d25cafcfb707651eeaf9fe5d19f269a79496/LICENSE",
+      "sha256": "1d28009bf66a66c90fa9c5561d9a73b7460ab611eeb3e90169d22a3b5a2a2326"
+    },
+    {
+      "path": "freetoken_msa/python/freetoken/attention/m3_sparse.py",
+      "url": "https://github.com/FlashML-org/FreeToken/blob/c6c6d25cafcfb707651eeaf9fe5d19f269a79496/python/freetoken/attention/m3_sparse.py",
+      "sha256": "52dc817a89d28c7d25105d081168708818aae7637ac3be9b27618faf6a7e2fd6"
+    },
+    {
+      "path": "freetoken_msa/python/freetoken/kernel/triton/minimax_m3_sparse.py",
+      "url": "https://github.com/FlashML-org/FreeToken/blob/c6c6d25cafcfb707651eeaf9fe5d19f269a79496/python/freetoken/kernel/triton/minimax_m3_sparse.py",
+      "sha256": "64df4e75c9979d0cd07c2d2c3555bc77809bde12bd0adfd2b2c5fce0511899d2"
+    },
+    {
+      "path": "freetoken_msa/tests/kernels/test_minimax_m3_sparse.py",
+      "url": "https://github.com/FlashML-org/FreeToken/blob/c6c6d25cafcfb707651eeaf9fe5d19f269a79496/tests/kernels/test_minimax_m3_sparse.py",
+      "sha256": "345e9c822d28f59c7fc9730b5584db595855c6138ff0b3223b3b0add47643c33"
+    },
+    {
+      "path": "dilateformer/README.md",
+      "url": "https://github.com/JIAOJIAYUASD/dilateformer/blob/99f85bb40a8d4395183a903e7604499dd5f24f8e/README.md",
+      "sha256": "ada4b1ca1ede33ca90c99817ef30d5b2f0587f1546ec2ee912351a66f6fb9fa4",
+      "local_only": true
+    },
+    {
+      "path": "dilateformer/models/dilateformer.py",
+      "url": "https://github.com/JIAOJIAYUASD/dilateformer/blob/99f85bb40a8d4395183a903e7604499dd5f24f8e/models/dilateformer.py",
+      "sha256": "2910731eb7bc490936b2a33eec6239f44dc5a7df06e2a131e0aa2666ab2b2991",
+      "local_only": true
+    }
+  ]
+}

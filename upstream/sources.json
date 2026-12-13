@@ -1,0 +1,217 @@
+{
+  "repositories": {
+    "openai": {
+      "repo": "https://github.com/openai/sparse_attention",
+      "commit": "c53f3bdbf6225be0582f0357072e82b13c69be7d"
+    },
+    "bigbird": {
+      "repo": "https://github.com/huggingface/transformers",
+      "commit": "bfd7eeb78ba798ea9d6528b7b6e6901c4e662248"
+    },
+    "torchvision": {
+      "repo": "https://github.com/pytorch/vision",
+      "commit": "4174d08e42fb04453a373a1208bb086913347adf"
+    },
+    "nsa": {
+      "repo": "https://github.com/XunhaoLai/native-sparse-attention-triton",
+      "commit": "9bea856c911ebf263be88d797fb28458f82f1d94"
+    },
+    "msa": {
+      "repo": "https://github.com/MiniMax-AI/MSA",
+      "commit": "3418b9cf6811c501b75efb6a399c42713d65a8f8"
+    },
+    "flash": {
+      "repo": "https://github.com/Dao-AILab/flash-attention",
+      "commit": "b4a674a0405241d66756abe10d9e1f455145ae8c"
+    },
+    "openai_blocksparse": {
+      "repo": "https://github.com/openai/blocksparse",
+      "commit": "89074c5ccf78e3a88b4aa2aefc9e208d4773dcbc"
+    }
+  },
+  "files": [
+    {
+      "path": "openai/README.md",
+      "sha256": "7ba6ab16e65cc757a095a096fd93cde3ea6d68289f595a7d5211956c85cbed36",
+      "url": "https://github.com/openai/sparse_attention/blob/c53f3bdbf6225be0582f0357072e82b13c69be7d/README.md",
+      "local_only": true
+    },
+    {
+      "path": "openai/attention.py",
+      "sha256": "eef8bb1fbdb33f8358078d1206e9201b7d4d5c2739526a818a32c7b74177eba9",
+      "url": "https://github.com/openai/sparse_attention/blob/c53f3bdbf6225be0582f0357072e82b13c69be7d/attention.py",
+      "local_only": true
+    },
+    {
+      "path": "openai/utils.py",
+      "sha256": "1ef997867cb79c6716946a0d41df6adefffd19d41cdc0ecb7cc7e3676ba49e41",
+      "url": "https://github.com/openai/sparse_attention/blob/c53f3bdbf6225be0582f0357072e82b13c69be7d/utils.py",
+      "local_only": true
+    },
+    {
+      "path": "bigbird/LICENSE",
+      "sha256": "77fd4710def9ec3c0f6225800e0235f15a425abd4a8b03559127fcd782612049",
+      "url": "https://github.com/huggingface/transformers/blob/bfd7eeb78ba798ea9d6528b7b6e6901c4e662248/LICENSE"
+    },
+    {
+      "path": "bigbird/src/transformers/models/big_bird/configuration_big_bird.py",
+      "sha256": "3c7b3e6df134d5a316825a26ef78a35d35b9a18e1811924f5cc91b81ed8311d9",
+      "url": "https://github.com/huggingface/transformers/blob/bfd7eeb78ba798ea9d6528b7b6e6901c4e662248/src/transformers/models/big_bird/configuration_big_bird.py"
+    },
+    {
+      "path": "bigbird/src/transformers/models/big_bird/modeling_big_bird.py",
+      "sha256": "1351b746f835b40e3d970ee6f018d67f900744a030d6b448f21500d48dce9e26",
+      "url": "https://github.com/huggingface/transformers/blob/bfd7eeb78ba798ea9d6528b7b6e6901c4e662248/src/transformers/models/big_bird/modeling_big_bird.py"
+    },
+    {
+      "path": "bigbird/tests/models/big_bird/test_modeling_big_bird.py",
+      "sha256": "c4da5a871f1161efc931a8e7a954825873b800a6ef8ca0b523baf2b20b0b6f99",
+      "url": "https://github.com/huggingface/transformers/blob/bfd7eeb78ba798ea9d6528b7b6e6901c4e662248/tests/models/big_bird/test_modeling_big_bird.py"
+    },
+    {
+      "path": "torchvision/LICENSE",
+      "sha256": "6502f676851cfe25f8af75531dfb32375b7325b73c37e7b43741fa422893e71d",
+      "url": "https://github.com/pytorch/vision/blob/4174d08e42fb04453a373a1208bb086913347adf/LICENSE"
+    },
+    {
+      "path": "torchvision/torchvision/models/maxvit.py",
+      "sha256": "73abc5ac42dd021446d573ab5e8c13249a76e4589f76abba4de2a02133b83ea6",
+      "url": "https://github.com/pytorch/vision/blob/4174d08e42fb04453a373a1208bb086913347adf/torchvision/models/maxvit.py"
+    },
+    {
+      "path": "nsa/LICENSE",
+      "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+      "url": "https://github.com/XunhaoLai/native-sparse-attention-triton/blob/9bea856c911ebf263be88d797fb28458f82f1d94/LICENSE"
+    },
+    {
+      "path": "nsa/README.md",
+      "sha256": "4f45d5dbf5e3c6650f5dde1dd5292d925dcadd2ef8d0c30eef0d1ea18a7f2f91",
+      "url": "https://github.com/XunhaoLai/native-sparse-attention-triton/blob/9bea856c911ebf263be88d797fb28458f82f1d94/README.md"
+    },
+    {
+      "path": "nsa/native_sparse_attention/module/native_sparse_attention.py",
+      "sha256": "d7ca9dfc1b9aed333c726e58d4b36195c2ff29ed40745f9aa57f2ddb9620cea3",
+      "url": "https://github.com/XunhaoLai/native-sparse-attention-triton/blob/9bea856c911ebf263be88d797fb28458f82f1d94/native_sparse_attention/module/native_sparse_attention.py"
+    },
+    {
+      "path": "nsa/native_sparse_attention/ops/README.md",
+      "sha256": "f55f5b08584181fbb1271a41449d09e72e7e89d25eb24925f8b5c48774637f71",
+      "url": "https://github.com/XunhaoLai/native-sparse-attention-triton/blob/9bea856c911ebf263be88d797fb28458f82f1d94/native_sparse_attention/ops/README.md"
+    },
+    {
+      "path": "nsa/native_sparse_attention/ops/torch/compress_key_value.py",
+      "sha256": "b7ec772ac0027c131819e2294deca6bb089db44a9fa5b828b097f14246cbccba",
+      "url": "https://github.com/XunhaoLai/native-sparse-attention-triton/blob/9bea856c911ebf263be88d797fb28458f82f1d94/native_sparse_attention/ops/torch/compress_key_value.py"
+    },
+    {
+      "path": "nsa/native_sparse_attention/ops/torch/compressed_attention.py",
+      "sha256": "04ef70b3d2ae2e77414791ba262d30c0dcee41cabddba7e715894251d87ee054",
+      "url": "https://github.com/XunhaoLai/native-sparse-attention-triton/blob/9bea856c911ebf263be88d797fb28458f82f1d94/native_sparse_attention/ops/torch/compressed_attention.py"
+    },
+    {
+      "path": "nsa/native_sparse_attention/ops/torch/topk_sparse_attention.py",
+      "sha256": "21fa846d2e1c5bf31128ea5091e99bf575a854399260b077f61e59c7245fec2b",
+      "url": "https://github.com/XunhaoLai/native-sparse-attention-triton/blob/9bea856c911ebf263be88d797fb28458f82f1d94/native_sparse_attention/ops/torch/topk_sparse_attention.py"
+    },
+    {
+      "path": "nsa/native_sparse_attention/ops/triton/compressed_attention.py",
+      "sha256": "c64a8eededfaa797d39850e705f7b22b0a12fefb82973065f9b581608d927607",
+      "url": "https://github.com/XunhaoLai/native-sparse-attention-triton/blob/9bea856c911ebf263be88d797fb28458f82f1d94/native_sparse_attention/ops/triton/compressed_attention.py"
+    },
+    {
+      "path": "nsa/native_sparse_attention/ops/triton/topk_sparse_attention.py",
+      "sha256": "5dfea615bdcbb2fa443bfcc0733f3dba9ff9fc5377adef314c2f1b19c3af28bb",
+      "url": "https://github.com/XunhaoLai/native-sparse-attention-triton/blob/9bea856c911ebf263be88d797fb28458f82f1d94/native_sparse_attention/ops/triton/topk_sparse_attention.py"
+    },
+    {
+      "path": "nsa/test/test_topk_sparse_attention.py",
+      "sha256": "7d9f9d7af21075309dc98699907d22b87f9130868141666e43c3c05cbc82c415",
+      "url": "https://github.com/XunhaoLai/native-sparse-attention-triton/blob/9bea856c911ebf263be88d797fb28458f82f1d94/test/test_topk_sparse_attention.py"
+    },
+    {
+      "path": "msa/LICENSE",
+      "sha256": "eed4ccce37c2d24822da3bd9d5bee7bc12d494741de56ada513d0b97f537fcd0",
+      "url": "https://github.com/MiniMax-AI/MSA/blob/3418b9cf6811c501b75efb6a399c42713d65a8f8/LICENSE"
+    },
+    {
+      "path": "msa/NOTICE",
+      "sha256": "c86e4b60be9eb049dd37145c5e0b7da34067314c51eb2a5c0f33b44e38b0cc6d",
+      "url": "https://github.com/MiniMax-AI/MSA/blob/3418b9cf6811c501b75efb6a399c42713d65a8f8/NOTICE"
+    },
+    {
+      "path": "msa/README.md",
+      "sha256": "221d5ca9ee7435f4c04b4edd14739ae63feed4b71d20bbe0e43fc2abc331d5c0",
+      "url": "https://github.com/MiniMax-AI/MSA/blob/3418b9cf6811c501b75efb6a399c42713d65a8f8/README.md"
+    },
+    {
+      "path": "msa/benchmarks/bench_sparse_attention_ops.py",
+      "sha256": "c008f076354a2641c26e698e0f9c02cfcf744cfd5a7036694c75bc0ccc60ff66",
+      "url": "https://github.com/MiniMax-AI/MSA/blob/3418b9cf6811c501b75efb6a399c42713d65a8f8/benchmarks/bench_sparse_attention_ops.py"
+    },
+    {
+      "path": "msa/python/fmha_sm100/sparse.py",
+      "sha256": "2a82bfd40b2fe842d5bacf0a8df5e3a77d8ca004107c71a1b68460a0b746dd4b",
+      "url": "https://github.com/MiniMax-AI/MSA/blob/3418b9cf6811c501b75efb6a399c42713d65a8f8/python/fmha_sm100/sparse.py"
+    },
+    {
+      "path": "msa/python/fmha_sm100/csrc/sparse_topk_select.cu",
+      "sha256": "b1a703fcc5a91880f7793a9a867710f2adad1469cca5e3b0211de7c325f24398",
+      "url": "https://github.com/MiniMax-AI/MSA/blob/3418b9cf6811c501b75efb6a399c42713d65a8f8/python/fmha_sm100/csrc/sparse_topk_select.cu"
+    },
+    {
+      "path": "msa/python/fmha_sm100/csrc/include/sparse_topk_select.cuh",
+      "sha256": "6c23b2b908fb8e54614866b0393a5d2b84fbe43a26773b25bfad38fa7a33ddf3",
+      "url": "https://github.com/MiniMax-AI/MSA/blob/3418b9cf6811c501b75efb6a399c42713d65a8f8/python/fmha_sm100/csrc/include/sparse_topk_select.cuh"
+    },
+    {
+      "path": "msa/python/fmha_sm100/csrc/include/sm100_fmha_fwd_mainloop_tma_warpspecialized.hpp",
+      "sha256": "49e8740260d91397e49fe0e4848d19540ad18bca94c30e3e3ea17c069038edd1",
+      "url": "https://github.com/MiniMax-AI/MSA/blob/3418b9cf6811c501b75efb6a399c42713d65a8f8/python/fmha_sm100/csrc/include/sm100_fmha_fwd_mainloop_tma_warpspecialized.hpp"
+    },
+    {
+      "path": "msa/python/fmha_sm100/cute/fp4_indexer_interface.py",
+      "sha256": "10df94ac974772414706232a56f5ff5d314554e25ba1d473c351ad08bc3a59b6",
+      "url": "https://github.com/MiniMax-AI/MSA/blob/3418b9cf6811c501b75efb6a399c42713d65a8f8/python/fmha_sm100/cute/fp4_indexer_interface.py"
+    },
+    {
+      "path": "flash/LICENSE",
+      "sha256": "8c9ccb96c065e706135b6cbad279b721da6156e51f3a5f27c6b3329af9416d73",
+      "url": "https://github.com/Dao-AILab/flash-attention/blob/b4a674a0405241d66756abe10d9e1f455145ae8c/LICENSE"
+    },
+    {
+      "path": "flash/README.md",
+      "sha256": "195fa6bf1c72617ec5ec34a52c4488294e3cd2cc318478520a92fc6fcb123bcf",
+      "url": "https://github.com/Dao-AILab/flash-attention/blob/b4a674a0405241d66756abe10d9e1f455145ae8c/README.md"
+    },
+    {
+      "path": "flash/csrc/flash_attn/src/flash_fwd_kernel.h",
+      "sha256": "31d5aeb6cf52bd5173ca2c41059f2c536fa4928708ef84585e3d5de06f201d50",
+      "url": "https://github.com/Dao-AILab/flash-attention/blob/b4a674a0405241d66756abe10d9e1f455145ae8c/csrc/flash_attn/src/flash_fwd_kernel.h"
+    },
+    {
+      "path": "flash/csrc/flash_attn/src/softmax.h",
+      "sha256": "77e70b8d0dbe72f459ced29199a554a0d1e0559cad2370a2e5b5f1fa5faf73f1",
+      "url": "https://github.com/Dao-AILab/flash-attention/blob/b4a674a0405241d66756abe10d9e1f455145ae8c/csrc/flash_attn/src/softmax.h"
+    },
+    {
+      "path": "openai_blocksparse/LICENSE.md",
+      "sha256": "d33a5e48e73bce95e8e5ece38ca53cc5ff067ce5d3b24325cef77d34cd26ad6c",
+      "url": "https://github.com/openai/blocksparse/blob/89074c5ccf78e3a88b4aa2aefc9e208d4773dcbc/LICENSE.md"
+    },
+    {
+      "path": "openai_blocksparse/blocksparse/transformer.py",
+      "sha256": "d47354d2d070395ebfc9ed9a507c5da5b820949b00e61f2153e1f62bef5efbcb",
+      "url": "https://github.com/openai/blocksparse/blob/89074c5ccf78e3a88b4aa2aefc9e208d4773dcbc/blocksparse/transformer.py"
+    },
+    {
+      "path": "openai_blocksparse/src/bst_softmax_op_gpu.cu",
+      "sha256": "c751df762c8fda60467662e4edeeec51408956aec65e236021599c9eecda9236",
+      "url": "https://github.com/openai/blocksparse/blob/89074c5ccf78e3a88b4aa2aefc9e208d4773dcbc/src/bst_softmax_op_gpu.cu"
+    },
+    {
+      "path": "openai_blocksparse/src/transformer_op_gpu.cu",
+      "sha256": "67efb050e158e2d339081c281f8db82286b922b23669ad034b14024ebef02e72",
+      "url": "https://github.com/openai/blocksparse/blob/89074c5ccf78e3a88b4aa2aefc9e208d4773dcbc/src/transformer_op_gpu.cu"
+    }
+  ]
+}

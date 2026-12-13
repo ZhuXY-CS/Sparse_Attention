@@ -1,0 +1,2 @@
+implementation,transformers,device,length,heads,head_dim,block,random_blocks,dtype,samples,median_ms,p95_ms,peak_cuda_extra_mib
+transformers_bigbird,5.17.0,NVIDIA GeForce RTX 5070 Ti Laptop GPU,1024,8,64,64,3,torch.bfloat16,10,3.7972000000081607,5.034799999975803,56.38134765625

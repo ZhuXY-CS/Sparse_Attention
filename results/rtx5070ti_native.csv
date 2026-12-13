@@ -1,0 +1,17 @@
+suite,method,variant,implementation,length,heads,kv_heads,head_dim,dtype,device,torch,cuda_runtime,seed,warmup,samples,median_ms,p95_ms,tokens_per_s,peak_cuda_extra_mib,mean_attention_kv_per_query_head,mean_index_scores_per_query_group,chunk,parameters
+causal,dense,sdpa,dense_baseline,1024,8,2,64,bf16,NVIDIA GeForce RTX 5070 Ti Laptop GPU,2.10.0+cu130,13.0,123,3,15,0.0962,0.1057,10644490.65,1.0,512.5,0.0,64,
+causal,sparse-transformer,strided,pytorch_port,1024,8,2,64,bf16,NVIDIA GeForce RTX 5070 Ti Laptop GPU,2.10.0+cu130,13.0,123,3,15,5.6114,7.1002,182485.65,6.2705,123.5625,0.0,64,"span=128,tail=16"
+causal,sparse-transformer,fixed,pytorch_port,1024,8,2,64,bf16,NVIDIA GeForce RTX 5070 Ti Laptop GPU,2.10.0+cu130,13.0,123,3,15,7.8103,12.0767,131108.92,10.938,120.5,0.0,64,"span=128,tail=16"
+causal,nsa,cmp32-stride16-slc64,pytorch_port,1024,8,2,64,bf16,NVIDIA GeForce RTX 5070 Ti Laptop GPU,2.10.0+cu130,13.0,123,3,15,27.0481,44.2436,37858.48,43.2139,927.3271,0.0,64,"cmp=32,stride=16,block=64,topk=16,window=512"
+causal,minimax-msa,v1-block-max,paper_reimplementation,1024,8,2,64,bf16,NVIDIA GeForce RTX 5070 Ti Laptop GPU,2.10.0+cu130,13.0,123,3,15,11.9814,13.5423,85465.81,42.9551,512.5,512.5,64,"block=128,topk=16,index_dim=32"
+causal,dense,sdpa,dense_baseline,4096,8,2,64,bf16,NVIDIA GeForce RTX 5070 Ti Laptop GPU,2.10.0+cu130,13.0,123,3,15,0.7976,1.0051,5135406.22,4.0,2048.5,0.0,64,
+causal,sparse-transformer,strided,pytorch_port,4096,8,2,64,bf16,NVIDIA GeForce RTX 5070 Ti Laptop GPU,2.10.0+cu130,13.0,123,3,15,25.7046,32.1843,159348.91,10.8604,141.5156,0.0,64,"span=128,tail=16"
+causal,sparse-transformer,fixed,pytorch_port,4096,8,2,64,bf16,NVIDIA GeForce RTX 5070 Ti Laptop GPU,2.10.0+cu130,13.0,123,3,15,25.0218,32.6014,163697.26,28.8755,312.5,0.0,64,"span=128,tail=16"
+causal,nsa,cmp32-stride16-slc64,pytorch_port,4096,8,2,64,bf16,NVIDIA GeForce RTX 5070 Ti Laptop GPU,2.10.0+cu130,13.0,123,3,15,104.889,123.3696,39050.81,49.9751,1479.1287,0.0,64,"cmp=32,stride=16,block=64,topk=16,window=512"
+causal,minimax-msa,v1-block-max,paper_reimplementation,4096,8,2,64,bf16,NVIDIA GeForce RTX 5070 Ti Laptop GPU,2.10.0+cu130,13.0,123,3,15,58.1155,60.9577,70480.34,87.2363,1504.5,2048.5,64,"block=128,topk=16,index_dim=32"
+vision,dense,sdpa,dense_baseline,1024,8,2,64,bf16,NVIDIA GeForce RTX 5070 Ti Laptop GPU,2.10.0+cu130,13.0,123,3,15,0.1464,0.1855,6994535.51,1.0,1024,0.0,64,
+vision,bigbird,bidirectional,pytorch_port,1024,8,2,64,bf16,NVIDIA GeForce RTX 5070 Ti Laptop GPU,2.10.0+cu130,13.0,123,3,15,4.4362,4.8352,230828.19,40.813,568.0,0.0,64,"block=64,random=3"
+vision,acc-vit,2d-bidirectional,paper_reimplementation,1024,8,2,64,bf16,NVIDIA GeForce RTX 5070 Ti Laptop GPU,2.10.0+cu130,13.0,123,3,15,17.7145,23.2125,57805.75,3.0,48.0,0.0,64,"window=4,dilations=[1, 2, 4]"
+vision,dense,sdpa,dense_baseline,4096,8,2,64,bf16,NVIDIA GeForce RTX 5070 Ti Laptop GPU,2.10.0+cu130,13.0,123,3,15,1.505,1.9675,2721594.68,4.0,4096,0.0,64,
+vision,bigbird,bidirectional,pytorch_port,4096,8,2,64,bf16,NVIDIA GeForce RTX 5070 Ti Laptop GPU,2.10.0+cu130,13.0,123,3,15,20.7477,37.2607,197419.47,162.313,622.0,0.0,64,"block=64,random=3"
+vision,acc-vit,2d-bidirectional,paper_reimplementation,4096,8,2,64,bf16,NVIDIA GeForce RTX 5070 Ti Laptop GPU,2.10.0+cu130,13.0,123,3,15,79.0095,95.6825,51841.87,12.0,48.0,0.0,64,"window=4,dilations=[1, 2, 4]"
